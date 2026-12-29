@@ -1,7 +1,7 @@
 // شاشة القراءة: التحضير والإلقاء والمعاينة.
 import {data,save,id,putFile,files,pause,sync,problems} from './db.mjs'
 import {$,$$,ls,esc,n,unN,icon,btn,act,each,main,modal,popup,close,ask,tell,clean,loose,countPages,mins,when,image,pens,prefs,colorSet,setupColors,selected,modes,modeIcon,statusNames,statusOrder,all,getBook,flat,pos,find,notes,local,initMode} from './ui.mjs'
-import {doc,shot,forget,ratio,autoCrop,cropFor,texts,marks} from './render.mjs'
+import {ink,doc,shot,forget,ratio,autoCrop,cropFor,texts,marks} from './render.mjs'
 import {toc,home,noteList,markList,readyCheck} from './library.mjs'
 
 export let cur=null
@@ -146,17 +146,25 @@ async function cropOf(it,same=false){ // same: قص موحّد لتقدير ال
  if(it.half===1)c=[Math.max(.5,c[0]),c[1],Math.max(.55,c[2]),c[3]];if(it.half===2)c=[Math.min(.45,c[0]),c[1],Math.min(.5,c[2]),c[3]]
  return c
 }
+const EDGE=6
+// أعلى الكتابة وأسفلها داخل الصفحة المعروضة
+const span=s=>s?.ink&&[Math.max(0,(s.ink[1]-s.c[1])*s.H-EDGE),Math.min(s.h,(s.ink[3]-s.c[1])*s.H+EDGE)]
 async function sheet(i,box){ // box: {w,h,fit}
- const it=items[i],[c,z]=await Promise.all([cropOf(it),ratio(it.l.file,it.fp)]),cw=c[2]-c[0],ch=c[3]-c[1],w1=z.w*cw,h1=z.h*ch
- const k=(box.fit==='width'?box.w/w1:Math.min(box.w/w1,box.h/h1))*box.zoom,W=z.w*k,H=z.h*k,canvas=await shot(it.l.file,it.fp,W)
- return {i,it,W,H,c,w:w1*k,h:h1*k,canvas}
+ const it=items[i],[c,z]=await Promise.all([cropOf(it).then(c=>[...c]),ratio(it.l.file,it.fp)]),cw=c[2]-c[0],ch=c[3]-c[1],w1=z.w*cw,h1=z.h*ch
+ let k=(box.fit==='width'?box.w/w1:Math.min(box.w/w1,box.h/h1))*box.zoom,r=null
+ if(box.whole&&h1*k>box.h+2&&(r=await ink(it.l.file,it.fp).catch(()=>null))){ // سطر أو نحوه خرج من الشاشة: نصغّر قليلًا حتى يكتمل النص، ونملأ العرض من هامش الصفحة
+  const need=(Math.min(c[3],r[3])-Math.max(c[1],r[1]))*z.h*k+EDGE*2
+  if(need>box.h&&need<box.h*1.15){k*=(box.h-EDGE*2)/(need-EDGE*2);const m=Math.max(0,(box.w/k-w1)/z.w/2);if(!it.half){c[0]=Math.max(0,c[0]-m);c[2]=Math.min(1,c[2]+m)}}
+ }
+ const W=z.w*k,H=z.h*k,canvas=await shot(it.l.file,it.fp,W)
+ return {i,it,W,H,c,w:z.w*(c[2]-c[0])*k,h:h1*k,canvas,ink:r}
 }
 function build(s){
  const el=document.createElement('div');el.className='sheet';el.dataset.i=s.i;el.style.cssText=`width:${s.w}px;height:${s.h}px`
  el.innerHTML=`<div class="full" style="width:${s.W}px;height:${s.H}px;left:${-s.c[0]*s.W}px;top:${-s.c[1]*s.H}px"><svg class="ink" viewBox="0 0 1000 ${1000*s.H/s.W}" preserveAspectRatio="none"></svg></div>`
  $('.full',el).prepend(s.canvas);s.el=el;return s
 }
-const box=()=>{const s=stage(),d=double();return {w:s.clientWidth/(d?2:1),h:s.clientHeight,fit:(ls.fit==='width'||filled())&&!d?'width':'full',zoom}}
+const box=()=>{const s=stage(),d=double();return {w:s.clientWidth/(d?2:1),h:s.clientHeight,fit:(ls.fit==='width'||filled())&&!d?'width':'full',zoom,whole:!d&&!across()}}
 const group=i=>{if(!double())return [i];const sh=local(cur).shift?1:0,a=i-((i+sh)%2);return [a,a+1].filter(x=>x>=0&&x<items.length)}
 function label(){
  const it=items[at],g=shown.length&&S.dir!=='c'?shown.map(s=>s.i):[at],off=cur.mode==='single'?(cur.off||0):0
@@ -174,7 +182,9 @@ export async function go(i,y=null){
   const st=stage(),paper=$('#paper'),ox=paper.offsetWidth-st.clientWidth,side=ox>4?st.scrollLeft/ox:.5
   st.style.overflow='hidden';laid=st.clientWidth;at=i;shown=ready.map(build);paper.className=shown.length>1?'pair':'';paper.style.cssText=`width:${shown.reduce((a,s)=>a+s.w,0)}px;height:${Math.max(...shown.map(s=>s.h))}px`
   paper.replaceChildren(...shown.map(s=>s.el));st.scrollLeft=Math.max(0,(paper.offsetWidth-st.clientWidth)*side)
-  const s=shown.find(s=>s.i===i);st.scrollTop=y==null?0:Math.max(0,(y-s.c[1])*s.H-st.clientHeight*.3);st.style.overflow=''
+  const s=shown.find(s=>s.i===i);st.scrollTop=y==null?0:Math.max(0,(y-s.c[1])*s.H-st.clientHeight*.3)
+  const p=span(s);if(p&&p[1]-p[0]<=st.clientHeight+1)st.scrollTop=Math.max(p[1]-st.clientHeight,Math.min(p[0],st.scrollTop)) // ما دام النص يتسع له فليظهر كله
+  st.style.overflow=''
   st.onscroll=()=>{if(job===tick&&cur){mark();remember()}};mark()
   overlay();label();if(y!=null&&wantFlash)flash(s,y)
   if(old&&old.lesson!==items[i].lesson&&!wantFlash&&!talking())tell(items[i].l.title)
@@ -217,6 +227,8 @@ export function turn(step){
   if(step>0&&!half&&items[at+1]){halfTurn();return}
   if(step<0&&half){half=null;$('#half')?.remove();return}
  }
+ // عموديًّا: لا ننتقل وتحت الشاشة سطر لم يظهر؛ نُظهر بقية الصفحة أولًا
+ const st=stage(),p=span(shown[0]);if(step>0&&p&&p[1]>st.scrollTop+st.clientHeight+4)return st.scrollTo({top:Math.min(p[1]-st.clientHeight,st.scrollTop+st.clientHeight*.85),behavior:'smooth'})
  const g=group(at),i=step>0?g.at(-1)+1:g[0]-1
  if(!items[i])return tell(step>0?'نهاية الكتاب':'بداية الكتاب')
  return go(double()&&step<0?group(i)[0]:i).then(()=>{if(at===i||group(at).includes(i))turned(step)})

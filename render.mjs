@@ -31,7 +31,7 @@ export async function ratio(key,fp){const v=(await (await doc(key)).getPage(fp))
 
 // حدود المكتوب في الصفحة، لقص الهوامش البيضاء دون مساس بالملف.
 const boxes=new Map()
-async function ink(key,fp){
+export async function ink(key,fp){
  const k=key+'|'+fp;if(boxes.has(k))return boxes.get(k)
  const page=await (await doc(key)).getPage(fp),v1=page.getViewport({scale:1}),v=page.getViewport({scale:240/v1.width}),c=document.createElement('canvas');c.width=240;c.height=Math.round(v.height)
  await page.render({canvas:c,viewport:v}).promise
