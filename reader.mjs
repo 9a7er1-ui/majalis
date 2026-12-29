@@ -1,7 +1,7 @@
 // شاشة القراءة: التحضير والإلقاء والمعاينة.
 import {data,save,id,putFile,files,pause,sync,problems} from './db.mjs'
 import {$,$$,ls,esc,n,unN,icon,btn,act,each,main,modal,popup,close,ask,tell,clean,loose,countPages,mins,when,image,pens,prefs,colorSet,setupColors,selected,modes,modeIcon,statusNames,statusOrder,all,getBook,flat,pos,find,notes,local,initMode} from './ui.mjs'
-import {doc,shot,forget,ratio,cropFor,texts,marks} from './render.mjs'
+import {doc,shot,forget,ratio,autoCrop,cropFor,texts,marks} from './render.mjs'
 import {toc,home,noteList,markList,readyCheck} from './library.mjs'
 
 export let cur=null
@@ -9,7 +9,32 @@ let view='reading',items=[],at=0,zoom=1,job=0,shown=[],back=null,placing=null,hi
 const S={get dir(){return ls.turn||'x'},get tap(){return view==='talk'?ls.talktap==='1':ls.tap!=='0'},get sens(){return +(ls.sens||48)}}
 const stage=()=>$('#stage'),bare=()=>$('#deck')?.classList.contains('bare')
 const talking=()=>view==='talk'
-const double=()=>S.dir!=='c'&&ls.double==='1'&&innerWidth>innerHeight&&innerWidth>900
+const across=()=>innerWidth>innerHeight // الوضع الأفقي
+const double=()=>S.dir!=='c'&&ls.double==='1'&&across()&&innerWidth>900
+// في الأفقي تمتلئ الشاشة دائمًا من طرف الكتابة إلى طرفها، إلا عند عرض صفحتين.
+const filled=()=>across()&&!double()
+const zoomKey=()=>across()?'zoomL':'zoom'
+
+// ——— قياس الشاشة ———
+// الآيباد بعد التدوير قد يردّد الارتفاع بين قيمتين متقاربتين عشرات المرات؛ نثبّت قياسًا واحدًا ولا نلاحقه.
+let size={w:0,h:0},spot=null,sizeT
+function measure(){
+ const w=innerWidth,h=innerHeight,a=screen.width,b=screen.height,app=navigator.standalone||matchMedia('(display-mode:standalone),(display-mode:fullscreen)').matches
+ if(app)for(const [x,y] of [[a,b],[b,a]])if(w===x&&y>=h&&y-h<80&&(w>h)===(x>y))return {w,h:y}
+ return {w,h}
+}
+function fitDeck(){size=measure();const d=$('#deck');if(d)d.style.height=size.h+'px'}
+const mark=()=>{const s=stage();if(s&&(flow||shown.length)&&innerWidth===size.w&&s.clientWidth===size.w&&items[at])spot={i:at,y:here()}}
+function resized(){
+ if(!cur)return;const m=measure();if(m.w===size.w&&m.h===size.h)return clearTimeout(sizeT)
+ const turned=(m.w>m.h)!==(size.w>size.h),small=m.w===size.w&&Math.abs(m.h-size.h)<80
+ clearTimeout(sizeT);sizeT=setTimeout(()=>{
+  if(!cur||$('textarea:focus,input:focus'))return;const k=spot;fitDeck();if(small&&S.dir==='c')return
+  if(turned){zoom=across()?1:local(cur).zoom||1;if(across())local(cur,{zoomL:1})}
+  go(k?.i??at,k?.y??null)
+ },small?500:120)
+}
+addEventListener('resize',resized)
 
 // ——— إبقاء الشاشة مضيئة ———
 let lock=null,video=null
@@ -34,8 +59,8 @@ addEventListener('popstate',()=>{if(cur){history.pushState({reader:1},'');tell(t
 export function read(b,v='reading',p=null,o={}){
  close();b=getBook(b.id);if(!b)return
  if(!b.lessons.length)return toc(b)
- clearTimeout(hideT);cur=b;view=v;items=flat(b);back=null;placing=null;tool=null;undo=[];redo=[];found=o.find||null;half=null;hideNotes=v==='talk'&&ls.talknotes==='0'
- const L=local(b);zoom=L.zoom||1
+ clearTimeout(hideT);cur=b;view=v;items=flat(b);flow=null;back=null;placing=null;tool=null;undo=[];redo=[];found=o.find||null;half=null;hideNotes=v==='talk'&&ls.talknotes==='0'
+ const L=local(b);zoom=L[zoomKey()]||1;spot=null
  let from=p||pos(b,v),i=find(items,from),msg='',mark=data.get('mark-'+b.id+'-'+v);if(mark?.deleted)mark=null
  const sess=pos(b,v)?.s,old=Date.now()-(pos(b,v)?.at||0)>30*60000
  if(!p&&mark&&mark.s===sess&&sess&&(!o.resume||old)&&find(items,mark)>=0){i=find(items,mark);from=mark;msg='فُتح عند علامة «توقفت هنا»'}
@@ -60,10 +85,10 @@ function paint(){
  const talkBar=`<div class="bar lower"><div class="line">${btn('back','ChevronRight','','الصفحة السابقة')}<button id="num" data-a="num"></button>${btn('forward','ChevronLeft','','الصفحة التالية')}<div class="flex"></div>${btn('pin','BookmarkPlus','توقفت هنا')}${btn('eye',hideNotes?'EyeOff':'Eye','','إظهار رموز الحواشي أو إخفاؤها')}${btn('guide','Minus','','مؤشر السطر')}${btn('clock','Clock3','','المؤقت')}${btn('lockz',ls.talkzoom==='1'?'LockOpen':'Lock','','قفل التكبير')}</div></div>`
  const bar=`<div class="bar lower"><div class="line">${btn('back','ChevronRight','','الصفحة السابقة')}<input type="range" min="0" max="${items.length-1}" id="range" aria-label="صفحة الكتاب"><button id="num" data-a="num"></button>${btn('forward','ChevronLeft','','الصفحة التالية')}</div>
  <div class="line buttons">${btn('note','MessageSquareText','حاشية')}${btn('pin','BookmarkPlus','توقفت هنا')}${btn('pen','Highlighter','تظليل')}${btn('find','TextSearch','','البحث في الكتاب')}${btn('notes','NotebookPen','','حواشي الكتاب')}${btn('zoomout','ZoomOut','','تصغير')}${btn('zoomin','ZoomIn','','تكبير')}${btn('opts','Settings','','خيارات القراءة')}</div></div>`
- main.innerHTML=`<div id="deck"><div id="stage" class="${S.dir==='c'?'flow':''}"><div id="paper"></div></div><div id="guide" hidden><i></i></div>
+ main.innerHTML=`<div id="deck"><div id="stage" class="${S.dir==='c'?'flow':S.dir==='x'?'side':''}"><div id="paper"></div></div><div id="guide" hidden><i></i></div>
  <div class="bar upper">${talking()?`<button data-a="exit" class="hold" aria-label="خروج: اضغط مطوّلًا">${icon('LockOpen')}<span>خروج</span></button>`:btn('leave','LibraryBig','','مكتبتي')}<button data-a="chap" class="rtitle"><b>${esc(cur.title)}</b><small id="subtitle"></small></button><div class="flex"></div>${btn('mode',modeIcon[view],modes[view],modes[view],'mode')}${talking()?'':btn('catalog','ListTree','','الفهرس')}${btn('full','Maximize','','ملء الشاشة')}</div>
- ${talking()?talkBar:bar}<button id="return" hidden></button><div id="folio"></div><div id="timer" hidden></div><div id="placing" hidden></div><div id="inkbar" hidden></div><aside id="bubble" hidden></aside></div>`
- act('leave',leave);holdExit()
+ ${talking()?talkBar:bar}<button id="return" hidden></button><div id="folio"></div><div id="timer" hidden></div><div id="placing" hidden></div><div id="inkbar" hidden></div><aside id="bubble" hidden></aside></div><div id="turned" aria-hidden="true"></div></div>`
+ fitDeck();act('leave',leave);holdExit()
  for(const k of ['chap','catalog','num','mode'])act(k,()=>talking()?talkMenu():toc(cur))
  act('note',()=>place('note'));act('pin',()=>place('pin'));act('opts',options);act('find',()=>searchBook());act('pen',inkMode)
  act('notes',()=>{popup('حواشي الكتاب','<div id="results"></div>');noteList(cur)})
@@ -98,8 +123,8 @@ function finish(b,t,it){
 
 // ——— حفظ الموضع ———
 function here(){ // السطر المقابل لأعلى ثلث الشاشة
- const s=stage(),el=shown[0]?.el;if(!s||!el)return null
- const f=$('.full',el).getBoundingClientRect(),r=el.getBoundingClientRect();if(!f.height)return null
+ const s=stage(),slot=flow&&$('#paper')?.children[at],el=slot||shown[0]?.el;if(!s||!el)return null // في المتصل نقيس من مكان الصفحة نفسه، ولو لم تُرسم بعد
+ const f=($('.full',el)||el).getBoundingClientRect(),r=el.getBoundingClientRect();if(!f.height)return null
  if(r.height<=s.clientHeight+2)return null
  return Math.min(1,Math.max(0,(s.getBoundingClientRect().top+s.clientHeight*.3-f.top)/f.height))
 }
@@ -112,10 +137,12 @@ function remember(now=false){
 }
 
 // ——— عرض الصفحات ———
-async function cropOf(it){
+async function cropOf(it,same=false){ // same: قص موحّد لتقدير الارتفاع
  const L=local(cur);let c=[0,0,1,1]
- if(L.crop==='auto')c=await cropFor(it.l.file,it.fp)
+ const auto=()=>same?autoCrop(it.l.file,it.fp%2===1):cropFor(it.l.file,it.fp)
+ if(L.crop==='auto')c=await auto()
  else if(L.crop==='manual'){const m=(it.fp%2?L.odd:L.even)||L.odd||[0,0,0,0];c=[m[3],m[0],1-m[1],1-m[2]]}
+ else if(filled()&&!it.half){const a=await auto();c=[a[0],0,a[2],1]}
  if(it.half===1)c=[Math.max(.5,c[0]),c[1],Math.max(.55,c[2]),c[3]];if(it.half===2)c=[Math.min(.45,c[0]),c[1],Math.min(.5,c[2]),c[3]]
  return c
 }
@@ -129,7 +156,7 @@ function build(s){
  el.innerHTML=`<div class="full" style="width:${s.W}px;height:${s.H}px;left:${-s.c[0]*s.W}px;top:${-s.c[1]*s.H}px"><svg class="ink" viewBox="0 0 1000 ${1000*s.H/s.W}" preserveAspectRatio="none"></svg></div>`
  $('.full',el).prepend(s.canvas);s.el=el;return s
 }
-const box=()=>{const s=stage(),d=double();return {w:s.clientWidth/(d?2:1),h:s.clientHeight,fit:ls.fit==='width'&&!d?'width':'full',zoom}}
+const box=()=>{const s=stage(),d=double();return {w:s.clientWidth/(d?2:1),h:s.clientHeight,fit:(ls.fit==='width'||filled())&&!d?'width':'full',zoom}}
 const group=i=>{if(!double())return [i];const sh=local(cur).shift?1:0,a=i-((i+sh)%2);return [a,a+1].filter(x=>x>=0&&x<items.length)}
 function label(){
  const it=items[at],g=shown.length&&S.dir!=='c'?shown.map(s=>s.i):[at],off=cur.mode==='single'?(cur.off||0):0
@@ -140,40 +167,44 @@ function label(){
 export async function go(i,y=null){
  if(!cur||!items[i])return
  if(S.dir==='c')return continuous(i,y)
- const tick=++job,b=box();conceal();half=null;$('#half')?.remove()
+ const tick=++job,b=box();conceal();half=null;flow=null;$('#half')?.remove()
  const old=items[at]
  try{
   const ready=await Promise.all(group(i).map(k=>sheet(k,b)));if(job!==tick||!cur)return
-  at=i;shown=ready.map(build);const st=stage(),paper=$('#paper');paper.className=shown.length>1?'pair':'';paper.style.cssText=`width:${shown.reduce((a,s)=>a+s.w,0)}px;height:${Math.max(...shown.map(s=>s.h))}px`
-  paper.replaceChildren(...shown.map(s=>s.el));st.scrollLeft=Math.max(0,(paper.offsetWidth-st.clientWidth)/2)
-  const s=shown.find(s=>s.i===i);st.scrollTop=y==null?0:Math.max(0,(y-s.c[1])*s.H-st.clientHeight*.3)
+  const st=stage(),paper=$('#paper'),ox=paper.offsetWidth-st.clientWidth,side=ox>4?st.scrollLeft/ox:.5
+  st.style.overflow='hidden';at=i;shown=ready.map(build);paper.className=shown.length>1?'pair':'';paper.style.cssText=`width:${shown.reduce((a,s)=>a+s.w,0)}px;height:${Math.max(...shown.map(s=>s.h))}px`
+  paper.replaceChildren(...shown.map(s=>s.el));st.scrollLeft=Math.max(0,(paper.offsetWidth-st.clientWidth)*side)
+  const s=shown.find(s=>s.i===i);st.scrollTop=y==null?0:Math.max(0,(y-s.c[1])*s.H-st.clientHeight*.3);st.style.overflow=''
+  st.onscroll=()=>{if(job===tick&&cur){mark();remember()}};mark()
   overlay();label();if(y!=null&&wantFlash)flash(s,y)
   if(old&&old.lesson!==items[i].lesson&&!wantFlash&&!talking())tell(items[i].l.title)
   if(found)showFound();remember()
-  // جهّز الجارتين
+  // جهّز الجارتين، واحسب حدود الكتابة مبكرًا حتى يكون التدوير فوريًّا
+  clearTimeout(cropT);cropT=setTimeout(()=>{if(cur&&items[at])for(const o of [true,false])autoCrop(items[at].l.file,o)},1200)
   setTimeout(()=>{if(job!==tick||!cur)return;const g=group(i);for(const k of [g.at(-1)+1,g[0]-1])if(items[k])for(const q of group(k))sheet(q,b).catch(()=>{})},30)
  }catch(e){if(job!==tick||!cur)return;fault(i,e)}
 }
 function fault(i,e){
- console.warn(e);at=i;shown=[];const p=$('#paper');p.className='';p.style.cssText='';p.innerHTML=`<div class="fault"><h3>تعذّر فتح هذه الصفحة</h3><p>${files.has(items[i].l.file)?'الملف موجود على الجهاز لكن الصفحة لم تُرسم.':'ملف «'+esc(items[i].l.title)+'» لم يصل إلى هذا الجهاز بعد.'}</p>${btn('retry','RefreshCw','إعادة المحاولة','','primary')}${btn('skip','ChevronLeft','الصفحة التالية')}</div>`
+ console.warn(e);at=i;stage().style.overflow='';shown=[];const p=$('#paper');p.className='';p.style.cssText='';p.innerHTML=`<div class="fault"><h3>تعذّر فتح هذه الصفحة</h3><p>${files.has(items[i].l.file)?'الملف موجود على الجهاز لكن الصفحة لم تُرسم.':'ملف «'+esc(items[i].l.title)+'» لم يصل إلى هذا الجهاز بعد.'}</p>${btn('retry','RefreshCw','إعادة المحاولة','','primary')}${btn('skip','ChevronLeft','الصفحة التالية')}</div>`
  act('retry',async()=>{if(!talking())await sync();go(i)});act('skip',()=>turn(1));label()
 }
 // التمرير المتصل: مواضع الصفحات كلها محجوزة، وتُرسم القريبة فقط.
-let flow=null
+let flow=null,cropT
 async function continuous(i,y=null){
  const tick=++job,st=stage(),paper=$('#paper');conceal();shown=[];flow=null
  const w=st.clientWidth*Math.min(1,zoom)*(zoom>1?zoom:1),b={w:st.clientWidth,h:1e9,fit:'width',zoom},ar=new Map()
- for(const l of cur.lessons){try{const r=await ratio(l.file,1+(l.from||0)),it=items.find(x=>x.lesson===l.id),c=await cropOf(it);ar.set(l.id,r.h*(c[3]-c[1])/(r.w*(c[2]-c[0])))}catch{ar.set(l.id,1.4)}}
+ for(const l of cur.lessons){for(const o of [0,1]){let v=1.4;try{const it=items.find(x=>x.lesson===l.id&&x.fp%2===o)||items.find(x=>x.lesson===l.id),r=await ratio(l.file,it.fp),c=await cropOf(it,true);v=r.h*(c[3]-c[1])/(r.w*(c[2]-c[0]))}catch{}ar.set(l.id+o,v)}}
  if(job!==tick||!cur)return
- paper.className='col';paper.style.cssText=`width:${w}px`;paper.innerHTML=items.map((it,k)=>`<div class="slot" data-k="${k}" style="height:${w*ar.get(it.lesson)}px"></div>`).join('')
+ paper.className='col';paper.style.cssText=`width:${w}px`;paper.innerHTML=items.map((it,k)=>`<div class="slot" data-k="${k}" style="height:${w*ar.get(it.lesson+it.fp%2)}px"></div>`).join('')
  const slots=[...paper.children],live=new Map();at=i
  const fill=async()=>{const top=st.scrollTop,H=st.clientHeight
-  for(const [k,s] of live)if(s&&(slots[k].offsetTop>top+3*H||slots[k].offsetTop+slots[k].offsetHeight<top-2*H)){slots[k].replaceChildren();live.delete(k)}
-  let mid=at;for(let k=0;k<slots.length;k++)if(slots[k].offsetTop<=top+H*.3)mid=k;else break
+  let first=at;for(let k=0;k<slots.length;k++)if(slots[k].offsetTop<=top+H*.3)first=k;else break
+  for(const [k,s] of live)if(s&&k<first-1|0||s&&k>first+1&&(slots[k].offsetTop>top+3.5*H)){slots[k].replaceChildren();live.delete(k)}
+  const mid=first
   if(mid!==at){at=mid;label()}
   const want=[];for(let k=Math.max(0,mid-1);k<slots.length&&slots[k].offsetTop<top+2*H;k++)if(!live.has(k))want.push(k)
   for(const k of want){live.set(k,null);sheet(k,b).then(s=>{if(job!==tick||!cur||!live.has(k))return;const s2=build(s),dh=s.h-slots[k].offsetHeight,above=slots[k].offsetTop+slots[k].offsetHeight<=st.scrollTop;slots[k].style.height=s.h+'px';slots[k].replaceChildren(s2.el);if(above&&Math.abs(dh)>1)st.scrollTop+=dh;live.set(k,s2);shown=[...live.values()].filter(Boolean).sort((a,b)=>(a.i!==at)-(b.i!==at));overlay()}).catch(()=>{live.delete(k);if(slots[k])slots[k].innerHTML='<div class="fault">تعذّر فتح الصفحة</div>'})}
-  shown=[...live.values()].filter(Boolean).sort((a,b)=>(a.i!==at)-(b.i!==at));remember()
+  shown=[...live.values()].filter(Boolean).sort((a,b)=>(a.i!==at)-(b.i!==at));mark();remember()
  }
  flow={fill};st.onscroll=()=>{if(flow&&job===tick)requestAnimationFrame(fill)}
  st.scrollLeft=(w-st.clientWidth)/2;st.scrollTop=slots[i].offsetTop+(y==null?0:Math.max(0,y*slots[i].offsetHeight-st.clientHeight*.3));label();await fill()
@@ -188,7 +219,14 @@ export function turn(step){
  }
  const g=group(at),i=step>0?g.at(-1)+1:g[0]-1
  if(!items[i])return tell(step>0?'نهاية الكتاب':'بداية الكتاب')
- go(double()&&step<0?group(i)[0]:i)
+ return go(double()&&step<0?group(i)[0]:i).then(()=>{if(at===i||group(at).includes(i))turned(step)})
+}
+// إشارة تظهر لحظة في زاوية الصفحة: التالي يسارًا، والسابق يمينًا.
+let turnedT
+function turned(step){
+ const el=$('#turned');if(!el)return;const y=S.dir==='y';el.className='';void el.offsetWidth
+ el.innerHTML=`<i>${icon(y?step>0?'ChevronDown':'ChevronUp':step>0?'ChevronLeft':'ChevronRight',30)}</i><b>${n(at+1)}</b>`
+ el.className='show '+(step>0?'next':'prev');clearTimeout(turnedT);turnedT=setTimeout(()=>el.className='',1100)
 }
 // نصف صفحة: أعلى الصفحة التالية يظهر فوق ما فرغت منه، ويبقى نصفك الأسفل مكانه.
 async function halfTurn(){
@@ -199,8 +237,7 @@ export function jump(i,y=null){ // انتقال بعيد: يبقى طريق ال
  return go(i,y)
 }
 export function jumpTo(p,o={}){const i=find(items,p);if(i<0)return tell('هذا الموضع لم يعد في الكتاب');close();found=o.find||null;wantFlash=!!o.flash;return jump(i,p.y??null).then(()=>wantFlash=false)}
-function resize(z){const y=here()??(shown[0]?.c[1]+.3*(shown[0]?.h/shown[0]?.H||1));zoom=Math.max(1,Math.min(4,Math.round(z*100)/100));local(cur,{zoom});go(at,zoom>1?y:null)}
-let rt;addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(()=>{if(cur&&!modal.open||cur&&!$('textarea:focus,input:focus'))go(at,here())},220)})
+function resize(z){const y=here()??(shown[0]?.c[1]+.3*(shown[0]?.h/shown[0]?.H||1));zoom=Math.max(1,Math.min(4,Math.round(z*100)/100));local(cur,{[zoomKey()]:zoom});go(at,zoom>1||filled()||S.dir==='c'?y:null)}
 
 // ——— ما فوق الصفحة: الحواشي والتظليل ———
 const path=s=>'M'+s.p.map((v,i)=>i%2?v:(i?'L':'')+v).join(' ')
@@ -272,6 +309,9 @@ export function editNote(a,h=null){
 // ——— اللمس ———
 function hit(x,y){for(const s of shown){const r=s.el.getBoundingClientRect();if(x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom){const f=$('.full',s.el).getBoundingClientRect();return {s,it:s.it,x:(x-f.left)/f.width,y:(y-f.top)/f.height}}}return null}
 let lastTurn=0
+let glide=0
+// في التقليب الرأسي نكمل الحركة بعد رفع الإصبع، كما يفعل الجهاز نفسه في غيره.
+function coast(st,v){let t=performance.now();const f=now=>{const d=Math.min(40,now-t);t=now;const a=st.scrollTop;st.scrollTop=a+v*d;v*=Math.pow(.996,d);if(Math.abs(v)>.03&&Math.abs(st.scrollTop-a)>0)glide=requestAnimationFrame(f)};glide=requestAnimationFrame(f)}
 function gestures(){
  const st=stage();let press,down=null,held=false,pts=new Map(),dist=0,z0=1,multi=false,lastTap=0,stroke=null
  const gap=()=>{const [a,b]=[...pts.values()];return Math.hypot(a.x-b.x,a.y-b.y)},flowing=()=>S.dir==='c'
@@ -282,8 +322,8 @@ function gestures(){
   if(tool&&(!flowing()||e.pointerType!=='touch'||pts.size===0)){const h=hit(e.clientX,e.clientY);if(!h||pts.size)return;st.setPointerCapture(e.pointerId);pts.set(e.pointerId,{x:e.clientX,y:e.clientY});stroke=penStart(h);return}
   if(!flowing())st.setPointerCapture(e.pointerId)
   clearTimeout(press);pts.set(e.pointerId,{x:e.clientX,y:e.clientY})
-  if(pts.size>1){multi=true;down=null;if(pts.size===2&&pinch()&&!flowing()){dist=gap();z0=zoom}return}
-  multi=false;held=false;down={x:e.clientX,y:e.clientY,t:Date.now(),l:st.scrollLeft,s:st.scrollTop}
+  if(pts.size>1){multi=true;down=null;if(pts.size===2&&pinch()&&!flowing()){dist=gap();z0=zoom;cancelAnimationFrame(glide)}return}
+  multi=false;held=false;cancelAnimationFrame(glide);down={x:e.clientX,y:e.clientY,t:Date.now(),l:st.scrollLeft,s:st.scrollTop}
   if(!placing&&!talking()&&hit(e.clientX,e.clientY))press=setTimeout(()=>{held=true;conceal();const h=hit(down?.x??e.clientX,down?.y??e.clientY);if(h)lineMenu(h)},530)
  }
  st.onpointermove=e=>{
@@ -291,7 +331,10 @@ function gestures(){
   if(stroke)return penMove(stroke,e)
   if(dist&&pts.size===2){zoom=Math.max(1,Math.min(4,z0*gap()/dist));$('#paper').style.transform='scale('+zoom/z0+')';return}
   if(!down)return;const dx=e.clientX-down.x,dy=e.clientY-down.y;if(Math.hypot(dx,dy)>8)clearTimeout(press)
-  if(!flowing()&&!held){st.scrollLeft=down.l-dx;st.scrollTop=down.s-dy}
+  if(held)return
+  if(!down.axis&&Math.hypot(dx,dy)>8)down.axis=Math.abs(dx)>Math.abs(dy)?'x':'y' // اتجاه واحد لكل سحبة، فلا تنحرف الصفحة
+  if(down.axis==='x')st.scrollLeft=down.l-dx
+  else if(down.axis==='y'&&!flowing()&&(S.dir==='y'||e.pointerType==='mouse')){st.scrollTop=down.s-dy;const t=performance.now();if(down.mt)down.v=.6*(down.v||0)+.4*(down.my-e.clientY)/Math.max(1,t-down.mt);down.mt=t;down.my=e.clientY}
  }
  const cancel=e=>{clearTimeout(press);pts.delete(e.pointerId);if(!pts.size){down=null;multi=false}if(dist){dist=0;$('#paper').style.transform='';zoom=z0}stroke=null}
  st.onpointercancel=cancel
@@ -314,8 +357,10 @@ function gestures(){
   }
   if(placing||flowing()||now-lastTurn<250)return
   const wide=$('#paper').offsetWidth>st.clientWidth+4,tall=$('#paper').offsetHeight>st.clientHeight+4,inv=ls.invert==='1'?-1:1
-  if(S.dir==='x'&&!wide&&Math.abs(dx)>S.sens&&Math.abs(dx)>1.25*Math.abs(dy)){lastTurn=now;turn((dx>0?1:-1)*inv)}
+  const room=$('#paper').offsetWidth-st.clientWidth,edge=!wide||(dx>0?d.l<4:d.l>room-4)
+  if(S.dir==='x'&&edge&&Math.abs(dx)>S.sens&&Math.abs(dx)>1.25*Math.abs(dy)){lastTurn=now;turn((dx>0?1:-1)*inv)}
   if(S.dir==='y'&&Math.abs(dy)>S.sens&&Math.abs(dy)>1.25*Math.abs(dx)&&(!tall||(dy<0?d.s+st.clientHeight>=st.scrollHeight-3:d.s<3))){lastTurn=now;turn((dy<0?1:-1)*inv)}
+  else if(S.dir==='y'&&d.axis==='y'&&d.v&&performance.now()-d.mt<60)coast(st,d.v)
   if(tall||wide)remember()
  }
  st.onwheel=e=>{if(flowing()||e.ctrlKey)return;const tall=$('#paper').offsetHeight>st.clientHeight+4;if(tall){const a=st.scrollTop;st.scrollTop+=e.deltaY;if(st.scrollTop!==a)return remember()}const now=Date.now();if(Math.abs(e.deltaY)>15&&now-lastTurn>380){lastTurn=now;turn(e.deltaY>0?1:-1)}}
@@ -333,10 +378,10 @@ export function refresh(){if(!cur||talking())return;const b=getBook(cur.id);if(!
 // ——— القلم والتظليل ———
 const inkColors=['#f2c230','#7fc97f','#7db7e8','#f08a8a','#1b1b1b','#b02a37','#1f5fa8']
 function inkMode(){
- conceal();bars(false);tool={t:ls.inkt||'hl',c:ls.inkc||inkColors[0]};const el=$('#inkbar');el.hidden=false
+ conceal();bars(false);tool={t:ls.inkt||'hl',c:ls.inkc||inkColors[0]};const el=$('#inkbar');el.hidden=false;$('#deck').classList.add('inking')
  const draw=()=>{el.innerHTML=[['hl','Highlighter','تظليل'],['pen','PenLine','قلم'],['rub','Trash2','ممحاة']].map(([k,i,t])=>btn('t-'+k,i,'',t,tool.t===k?'soft':'')).join('')+`<span class="colors">${inkColors.map(c=>`<button style="--h:${c}" data-ink="${c}" class="${c===tool.c?'selected':''}" aria-label="لون"></button>`).join('')}</span>`+btn('undo','Undo2','','تراجع')+btn('redo','RotateCcw','','إعادة')+btn('inkeye',ls.hideink==='1'?'EyeOff':'Eye','','إظهار أو إخفاء')+btn('inkend','Check','تم','','primary')
   for(const k of ['hl','pen','rub'])act('t-'+k,()=>{tool.t=k;if(k!=='rub')ls.inkt=k;draw()});each('[data-ink]',b=>{tool.c=ls.inkc=b.dataset.ink;draw()},el)
-  act('undo',()=>step(undo,redo));act('redo',()=>step(redo,undo));act('inkeye',()=>{ls.hideink=ls.hideink==='1'?'0':'1';overlay();draw()});act('inkend',()=>{tool=null;el.hidden=true})}
+  act('undo',()=>step(undo,redo));act('redo',()=>step(redo,undo));act('inkeye',()=>{ls.hideink=ls.hideink==='1'?'0':'1';overlay();draw()});act('inkend',()=>{tool=null;el.hidden=true;$('#deck').classList.remove('inking')})}
  ls.hideink='0';overlay();draw()
 }
 const inkRec=it=>({key:'ink-'+it.lesson+'-'+it.page,kind:'ink',lesson:it.lesson,page:it.page,book:cur.id,strokes:[],gone:[],...data.get('ink-'+it.lesson+'-'+it.page)})
@@ -375,7 +420,7 @@ function options(){
  const L=local(cur),wide=innerWidth>900
  popup('خيارات القراءة',`<label>تقليب الصفحات</label>${sw('turn',[['x','يمين ويسار'],['y','أعلى وأسفل'],['c','متصل']],S.dir)}
  <label>لون الصفحة</label>${sw('theme',[['light','أبيض'],['sepia','ورقي'],['dark','ليلي']],ls.theme||'light')}
- <label>حجم الصفحة</label>${sw('fit',[['full','الصفحة كاملة'],['width','بعرض الشاشة']],ls.fit==='width'?'width':'full')}
+ <label>حجم الصفحة في الوضع العمودي</label>${sw('fit',[['full','الصفحة كاملة'],['width','بعرض الشاشة']],ls.fit==='width'?'width':'full')}
  <label>الهوامش البيضاء</label>${sw('crop',[['','كما هي'],['auto','قص تلقائي'],['manual','يدوي']],L.crop||'')}<div id="manual" ${L.crop==='manual'?'':'hidden'}></div>
  ${wide?`<label class="check"><input type="checkbox" id="double" ${ls.double==='1'?'checked':''}> صفحتان متقابلتان عند العرض الأفقي</label><label class="check"><input type="checkbox" id="shift" ${L.shift?'checked':''}> إزاحة الصفحتين بصفحة واحدة</label>`:''}
  <label class="check"><input type="checkbox" id="tapc" ${ls.tap!=='0'?'checked':''}> التقليب بلمس طرفي الشاشة</label>

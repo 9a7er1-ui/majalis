@@ -51,3 +51,16 @@ table{width:100%;border-collapse:collapse}td{padding:9px 0;border-bottom:1px sol
 @media(max-width:1000px){nav button{font-size:13px}}
 @media(max-width:700px){.buttons button:not(.square){flex-direction:column}.ctas{flex-wrap:wrap}nav button{font-size:11.5px}}
 #print{display:none}@media print{body>*:not(#print){display:none!important}#print{display:block;font:15pt/1.9 Naskh;color:#000}#print section{break-inside:avoid;margin:0 0 14pt}#print small{color:#666}}
+
+/* ارتفاع القارئ يُقاس مرة (reader.mjs) ولا يتبع تذبذب الشاشة بعد التدوير */
+html:has(body.reader),body.reader{height:100%;min-height:0;overflow:hidden}body.reader{position:fixed;inset:0}
+#deck{bottom:auto;height:100%}#stage{position:absolute;overflow-anchor:none;scrollbar-width:none}#stage::-webkit-scrollbar{display:none}
+#stage.side{touch-action:pan-y;overflow:hidden auto;-webkit-overflow-scrolling:touch}.inking #stage.side{touch-action:none}.inking #stage.side{overflow:hidden}
+#stage.flow{scrollbar-width:auto}
+#turned{position:absolute;bottom:0;width:118px;height:118px;pointer-events:none;z-index:5;opacity:0;color:#f5e6c4;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;padding-bottom:max(16px,env(safe-area-inset-bottom))}
+#turned:before{content:'';position:absolute;inset:0;background:radial-gradient(circle at var(--c) 100%,#125748f2 0 62%,#d8b46a 63% 65%,transparent 66%);z-index:-1}
+#turned i{display:flex;line-height:0}#turned svg{width:32px;height:32px}#turned b{font-size:21px;line-height:1.2}
+#turned.next{left:0;--c:0%;padding-right:38px}#turned.prev{right:0;--c:100%;padding-left:38px}
+#turned.show{animation:turned 1.05s ease-out both}#turned.next{--from:-40px}#turned.prev{--from:40px}
+@keyframes turned{0%{opacity:0;transform:translate(var(--from),40px)}18%,60%{opacity:1;transform:none}100%{opacity:0;transform:none}}
+@media(prefers-reduced-motion:reduce){@keyframes turned{0%,70%{opacity:1}100%{opacity:0}}}

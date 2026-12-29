@@ -21,9 +21,9 @@ async function draw(key,fp,width){
 // ترجع لوحة الصفحة بعرض معيّن؛ الأحدث يبقى والأقدم يُحرَّر حفاظًا على ذاكرة الجهاز.
 export function shot(key,fp,width){
  width=Math.round(width);const k=key+'|'+fp+'|'+width;let s=shots.get(k)
- if(s){shots.delete(k);shots.set(k,s);return s.p}
- s={file:key,p:draw(key,fp,width)};shots.set(k,s);s.p.then(c=>s.c=c,()=>shots.delete(k))
- for(const [o,v] of shots){if(shots.size<=7)break;if(v.c&&!v.c.isConnected&&o!==k){shots.delete(o);v.c.width=0}}
+ if(s){shots.delete(k);shots.set(k,s);s.t=Date.now();return s.p}
+ s={file:key,t:Date.now(),p:draw(key,fp,width)};shots.set(k,s);s.p.then(c=>{s.c=c;s.t=Date.now()},()=>shots.delete(k))
+ for(const [o,v] of shots){if(shots.size<=7)break;if(v.c&&!v.c.isConnected&&o!==k&&Date.now()-v.t>1500){shots.delete(o);v.c.width=0}}
  return s.p
 }
 export function forget(){for(const v of shots.values())if(v.c&&!v.c.isConnected)v.c.width=0;shots.clear();for(const p of docs.values())p.then(d=>d.destroy(),()=>{});docs.clear()}
@@ -45,10 +45,11 @@ const crops=new Map()
 // قص واحد ثابت للصفحات الفردية وآخر للزوجية في كل ملف، حتى لا يتقافز النص بين الصفحات.
 export function autoCrop(key,odd){
  const k=key+odd;if(!crops.has(k))crops.set(k,(async()=>{
+  const saved=await getText('crop|'+k);if(saved)return saved
   const d=await doc(key),pages=[];for(let i=odd?1:2;i<=d.numPages;i+=2)pages.push(i)
   const step=Math.max(1,Math.floor(pages.length/10)),pick=pages.filter((_,i)=>i%step===0).slice(0,12);let b=null
   for(const p of pick){const r=await ink(key,p);if(r)b=b?[Math.min(b[0],r[0]),Math.min(b[1],r[1]),Math.max(b[2],r[2]),Math.max(b[3],r[3])]:r}
-  if(!b)return [0,0,1,1];const g=.015;return [Math.max(0,b[0]-g),Math.max(0,b[1]-g),Math.min(1,b[2]+g),Math.min(1,b[3]+g)]
+  if(!b)return [0,0,1,1];const g=.015,out=[Math.max(0,b[0]-g),Math.max(0,b[1]-g),Math.min(1,b[2]+g),Math.min(1,b[3]+g)];await putText('crop|'+k,out);return out
  })().catch(()=>{crops.delete(k);return [0,0,1,1]}));return crops.get(k)
 }
 // صفحة قد يخرج مكتوبها عن القص الموحّد: نوسّع لها القص فلا يُخفى حرف.
