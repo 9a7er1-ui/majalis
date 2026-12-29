@@ -75,10 +75,9 @@ export function read(b,v='reading',p=null,o={}){
  session=o.resume&&!old&&sess?sess:id()
  const start=S.dir==='c'?continuous(i,from?.y):go(i,from?.y??null)
  start.then(()=>{wantFlash=false;msg&&tell(msg)})
- if(v==='talk')bars(false);else later()
+ bars(false)
 }
 let session=null
-const later=()=>{clearTimeout(hideT);hideT=setTimeout(()=>{if(cur&&!modal.open&&!placing&&!tool&&!$('#bubble')?.dataset.key)bars(false)},3100)}
 function bars(on){clearTimeout(hideT);$('#deck')?.classList.toggle('bare',!on);if(on&&talking())hideT=setTimeout(()=>!modal.open&&bars(false),6000)}
 
 function paint(){
@@ -342,22 +341,24 @@ function gestures(){
   if(tool&&(!flowing()||e.pointerType!=='touch'||pts.size===0)){const h=hit(e.clientX,e.clientY);if(!h||pts.size)return;st.setPointerCapture(e.pointerId);pts.set(e.pointerId,{x:e.clientX,y:e.clientY});stroke=penStart(h);return}
   if(!flowing())st.setPointerCapture(e.pointerId)
   clearTimeout(press);pts.set(e.pointerId,{x:e.clientX,y:e.clientY})
-  if(pts.size>1){multi=true;down=null;if(pts.size===2&&pinch()&&!flowing()){dist=gap();z0=zoom;cancelAnimationFrame(glide)}return}
-  multi=false;held=false;cancelAnimationFrame(glide);down={x:e.clientX,y:e.clientY,t:Date.now(),l:st.scrollLeft,s:st.scrollTop}
+  if(pts.size>1){multi=true;down=null;bars(false);if(pts.size===2&&pinch()&&!flowing()){dist=gap();z0=zoom;cancelAnimationFrame(glide)}return}
+  multi=false;held=false;cancelAnimationFrame(glide);down={x:e.clientX,y:e.clientY,t:Date.now(),slid:Date.now()-slidAt<120,l:st.scrollLeft,s:st.scrollTop}
   if(!placing&&!talking()&&hit(e.clientX,e.clientY))press=e.target.closest('#bubble')?0:setTimeout(()=>{held=true;conceal();const h=hit(down?.x??e.clientX,down?.y??e.clientY);if(h)lineMenu(h)},530)
  }
  st.onpointermove=e=>{
   if(!pts.has(e.pointerId))return;pts.set(e.pointerId,{x:e.clientX,y:e.clientY})
   if(stroke)return penMove(stroke,e)
   if(dist&&pts.size===2){zoom=Math.max(1,Math.min(4,z0*gap()/dist));$('#paper').style.transform='scale('+zoom/z0+')';return}
-  if(!down)return;const dx=e.clientX-down.x,dy=e.clientY-down.y;if(Math.hypot(dx,dy)>8)clearTimeout(press)
+  if(!down)return;const dx=e.clientX-down.x,dy=e.clientY-down.y;if(Math.hypot(dx,dy)>6&&!bare())bars(false) // الأدوات تختفي مع أول حركة
+  if(Math.hypot(dx,dy)>8)clearTimeout(press)
   if(held)return
   if(!down.axis&&Math.hypot(dx,dy)>8)down.axis=Math.abs(dx)>Math.abs(dy)?'x':'y' // اتجاه واحد لكل سحبة، فلا تنحرف الصفحة
   if(down.axis==='x')st.scrollLeft=down.l-dx
   else if(down.axis==='y'&&!flowing()&&(S.dir==='y'||e.pointerType==='mouse')){st.scrollTop=down.s-dy;const t=performance.now();if(down.mt)down.v=.6*(down.v||0)+.4*(down.my-e.clientY)/Math.max(1,t-down.mt);down.mt=t;down.my=e.clientY}
  }
  const cancel=e=>{clearTimeout(press);pts.delete(e.pointerId);if(!pts.size){down=null;multi=false}if(dist){dist=0;$('#paper').style.transform='';zoom=z0}stroke=null}
- st.onpointercancel=cancel
+ st.onpointercancel=e=>{if(!bare())bars(false);cancel(e)} // تولّى الجهاز التمرير
+ let slidAt=0;st.addEventListener('scroll',()=>slidAt=Date.now(),{passive:true})
  st.onpointerup=e=>{
   clearTimeout(press);if(!pts.delete(e.pointerId))return
   if(stroke){penEnd(stroke);stroke=null;return}
@@ -371,9 +372,12 @@ function gestures(){
    if(talking()&&now-d.t>450)return // راحة اليد على الشاشة ليست لمسة
    const twice=now-lastTap<300;lastTap=now
    if(twice&&!talking()&&!flowing()){lastTap=0;bars(false);return resize(zoom>1.01?1:1.7)}
-   const f=S.dir==='y'?d.y/innerHeight:d.x/innerWidth,side=talking()?.15:.24
-   if(S.tap&&!flowing()&&(f<side||f>1-side)){if(now-lastTurn<350)return;lastTurn=now;lastTap=0;const fwd=S.dir==='y'?f>.5:f<.5;return turn((fwd?1:-1)*(ls.invert==='1'?-1:1))}
-   return bars(bare())
+   const f=S.dir==='y'?d.y/innerHeight:d.x/innerWidth,side=.15,x=d.x/innerWidth,y=d.y/innerHeight
+   if(S.tap&&!flowing()&&(f<side||f>1-side)){if(now-lastTurn<350)return;lastTurn=now;lastTap=0;bars(false);const fwd=S.dir==='y'?f>.5:f<.5;return turn((fwd?1:-1)*(ls.invert==='1'?-1:1))}
+   if(d.slid)return // لمسة لإيقاف الصفحة وهي تجري
+   if(!bare())return bars(false)
+   if(Math.min(x,1-x)>=side&&Math.min(y,1-y)>=.06)bars(true)
+   return
   }
   if(placing||flowing()||now-lastTurn<250)return
   const wide=$('#paper').offsetWidth>st.clientWidth+4,tall=$('#paper').offsetHeight>st.clientHeight+4,inv=ls.invert==='1'?-1:1
@@ -383,7 +387,7 @@ function gestures(){
   else if(S.dir==='y'&&d.axis==='y'&&d.v&&performance.now()-d.mt<60)coast(st,d.v)
   if(tall||wide)remember()
  }
- st.onwheel=e=>{if(flowing()||e.ctrlKey)return;const tall=$('#paper').offsetHeight>st.clientHeight+4;if(tall){const a=st.scrollTop;st.scrollTop+=e.deltaY;if(st.scrollTop!==a)return remember()}const now=Date.now();if(Math.abs(e.deltaY)>15&&now-lastTurn>380){lastTurn=now;turn(e.deltaY>0?1:-1)}}
+ st.onwheel=e=>{if(!bare())bars(false);if(flowing()||e.ctrlKey)return;const tall=$('#paper').offsetHeight>st.clientHeight+4;if(tall){const a=st.scrollTop;st.scrollTop+=e.deltaY;if(st.scrollTop!==a)return remember()}const now=Date.now();if(Math.abs(e.deltaY)>15&&now-lastTurn>380){lastTurn=now;turn(e.deltaY>0?1:-1)}}
 }
 document.addEventListener('gesturestart',e=>cur&&e.preventDefault());document.addEventListener('touchmove',e=>{if(cur&&e.touches.length>1&&e.cancelable)e.preventDefault()},{passive:false})
 function lineMenu(h){
@@ -485,6 +489,6 @@ document.addEventListener('keydown',e=>{ // لوحة المفاتيح وأجهز
  if(!cur||modal.open||/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return
  if(e.key==='Escape'){cancelPlace();conceal();bars(true)}
  const f=['ArrowLeft','ArrowDown','PageDown',' ','Enter'].includes(e.key),b=['ArrowRight','ArrowUp','PageUp','Backspace'].includes(e.key)
- if((f||b)&&!(e.target.tagName==='BUTTON'&&(e.key===' '||e.key==='Enter'))){e.preventDefault();if(e.repeat)return;turn(f?1:-1)}
+ if((f||b)&&!(e.target.tagName==='BUTTON'&&(e.key===' '||e.key==='Enter'))){e.preventDefault();if(e.repeat)return;bars(false);turn(f?1:-1)}
 })
 export const state=()=>({view,at,total:items.length,zoom,it:items[at]})
