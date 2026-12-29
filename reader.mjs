@@ -17,17 +17,17 @@ const zoomKey=()=>across()?'zoomL':'zoom'
 
 // ——— قياس الشاشة ———
 // الآيباد بعد التدوير قد يردّد الارتفاع بين قيمتين متقاربتين عشرات المرات؛ نثبّت قياسًا واحدًا ولا نلاحقه.
-let size={w:0,h:0},spot=null,sizeT
+let size={w:0,h:0},spot=null,sizeT,laid=0
 function measure(){
  const w=innerWidth,h=innerHeight,a=screen.width,b=screen.height,app=navigator.standalone||matchMedia('(display-mode:standalone),(display-mode:fullscreen)').matches
  if(app)for(const [x,y] of [[a,b],[b,a]])if(w===x&&y>=h&&y-h<80&&(w>h)===(x>y))return {w,h:y}
  return {w,h}
 }
-function fitDeck(){size=measure();const d=$('#deck');if(d)d.style.height=size.h+'px'}
+function fitDeck(){size=measure();$('#deck')?.style.setProperty('--H',size.h+'px')}
 const mark=()=>{const s=stage();if(s&&(flow||shown.length)&&innerWidth===size.w&&s.clientWidth===size.w&&items[at])spot={i:at,y:here()}}
 function resized(){
- if(!cur)return;const m=measure();if(m.w===size.w&&m.h===size.h)return clearTimeout(sizeT)
- const turned=(m.w>m.h)!==(size.w>size.h),small=m.w===size.w&&Math.abs(m.h-size.h)<80
+ if(!cur||document.hidden)return;const m=measure(),off=laid&&stage()&&stage().clientWidth!==laid;if(m.w===size.w&&m.h===size.h&&!off)return clearTimeout(sizeT)
+ const turned=(m.w>m.h)!==(size.w>size.h),small=!off&&m.w===size.w&&Math.abs(m.h-size.h)<80
  clearTimeout(sizeT);sizeT=setTimeout(()=>{
   if(!cur||$('textarea:focus,input:focus'))return;const k=spot;fitDeck();if(small&&S.dir==='c')return
   if(turned){zoom=across()?1:local(cur).zoom||1;if(across())local(cur,{zoomL:1})}
@@ -35,6 +35,10 @@ function resized(){
  },small?500:120)
 }
 addEventListener('resize',resized)
+// الجهاز قد يغيّر المقاس والتطبيق في الخلفية دون إشعار؛ نراجع عند العودة ثم كل ثانية.
+for(const e of ['pageshow','focus','orientationchange'])addEventListener(e,resized)
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){resized();setTimeout(resized,400)}})
+setInterval(resized,1000)
 
 // ——— إبقاء الشاشة مضيئة ———
 let lock=null,video=null
@@ -85,7 +89,7 @@ function paint(){
  const talkBar=`<div class="bar lower"><div class="line">${btn('back','ChevronRight','','الصفحة السابقة')}<button id="num" data-a="num"></button>${btn('forward','ChevronLeft','','الصفحة التالية')}<div class="flex"></div>${btn('pin','BookmarkPlus','توقفت هنا')}${btn('eye',hideNotes?'EyeOff':'Eye','','إظهار رموز الحواشي أو إخفاؤها')}${btn('guide','Minus','','مؤشر السطر')}${btn('clock','Clock3','','المؤقت')}${btn('lockz',ls.talkzoom==='1'?'LockOpen':'Lock','','قفل التكبير')}</div></div>`
  const bar=`<div class="bar lower"><div class="line">${btn('back','ChevronRight','','الصفحة السابقة')}<input type="range" min="0" max="${items.length-1}" id="range" aria-label="صفحة الكتاب"><button id="num" data-a="num"></button>${btn('forward','ChevronLeft','','الصفحة التالية')}</div>
  <div class="line buttons">${btn('note','MessageSquareText','حاشية')}${btn('pin','BookmarkPlus','توقفت هنا')}${btn('pen','Highlighter','تظليل')}${btn('find','TextSearch','','البحث في الكتاب')}${btn('notes','NotebookPen','','حواشي الكتاب')}${btn('zoomout','ZoomOut','','تصغير')}${btn('zoomin','ZoomIn','','تكبير')}${btn('opts','Settings','','خيارات القراءة')}</div></div>`
- main.innerHTML=`<div id="deck"><div id="stage" class="${S.dir==='c'?'flow':S.dir==='x'?'side':''}"><div id="paper"></div></div><div id="guide" hidden><i></i></div>
+ main.innerHTML=`<div id="cap"></div><div id="deck"><div id="stage" class="${S.dir==='c'?'flow':S.dir==='x'?'side':''}"><div id="paper"></div></div><div id="guide" hidden><i></i></div>
  <div class="bar upper">${talking()?`<button data-a="exit" class="hold" aria-label="خروج: اضغط مطوّلًا">${icon('LockOpen')}<span>خروج</span></button>`:btn('leave','LibraryBig','','مكتبتي')}<button data-a="chap" class="rtitle"><b>${esc(cur.title)}</b><small id="subtitle"></small></button><div class="flex"></div>${btn('mode',modeIcon[view],modes[view],modes[view],'mode')}${talking()?'':btn('catalog','ListTree','','الفهرس')}${btn('full','Maximize','','ملء الشاشة')}</div>
  ${talking()?talkBar:bar}<button id="return" hidden></button><div id="folio"></div><div id="timer" hidden></div><div id="placing" hidden></div><div id="inkbar" hidden></div><aside id="bubble" hidden></aside></div><div id="turned" aria-hidden="true"></div></div>`
  fitDeck();act('leave',leave);holdExit()
@@ -172,7 +176,7 @@ export async function go(i,y=null){
  try{
   const ready=await Promise.all(group(i).map(k=>sheet(k,b)));if(job!==tick||!cur)return
   const st=stage(),paper=$('#paper'),ox=paper.offsetWidth-st.clientWidth,side=ox>4?st.scrollLeft/ox:.5
-  st.style.overflow='hidden';at=i;shown=ready.map(build);paper.className=shown.length>1?'pair':'';paper.style.cssText=`width:${shown.reduce((a,s)=>a+s.w,0)}px;height:${Math.max(...shown.map(s=>s.h))}px`
+  st.style.overflow='hidden';laid=st.clientWidth;at=i;shown=ready.map(build);paper.className=shown.length>1?'pair':'';paper.style.cssText=`width:${shown.reduce((a,s)=>a+s.w,0)}px;height:${Math.max(...shown.map(s=>s.h))}px`
   paper.replaceChildren(...shown.map(s=>s.el));st.scrollLeft=Math.max(0,(paper.offsetWidth-st.clientWidth)*side)
   const s=shown.find(s=>s.i===i);st.scrollTop=y==null?0:Math.max(0,(y-s.c[1])*s.H-st.clientHeight*.3);st.style.overflow=''
   st.onscroll=()=>{if(job===tick&&cur){mark();remember()}};mark()
@@ -192,7 +196,7 @@ function fault(i,e){
 let flow=null,cropT
 async function continuous(i,y=null){
  const tick=++job,st=stage(),paper=$('#paper');conceal();shown=[];flow=null
- const w=st.clientWidth*Math.min(1,zoom)*(zoom>1?zoom:1),b={w:st.clientWidth,h:1e9,fit:'width',zoom},ar=new Map()
+ laid=st.clientWidth;const w=laid*Math.min(1,zoom)*(zoom>1?zoom:1),b={w:st.clientWidth,h:1e9,fit:'width',zoom},ar=new Map()
  for(const l of cur.lessons){for(const o of [0,1]){let v=1.4;try{const it=items.find(x=>x.lesson===l.id&&x.fp%2===o)||items.find(x=>x.lesson===l.id),r=await ratio(l.file,it.fp),c=await cropOf(it,true);v=r.h*(c[3]-c[1])/(r.w*(c[2]-c[0]))}catch{}ar.set(l.id+o,v)}}
  if(job!==tick||!cur)return
  paper.className='col';paper.style.cssText=`width:${w}px`;paper.innerHTML=items.map((it,k)=>`<div class="slot" data-k="${k}" style="height:${w*ar.get(it.lesson+it.fp%2)}px"></div>`).join('')
