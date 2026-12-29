@@ -18,11 +18,7 @@ const zoomKey=()=>across()?'zoomL':'zoom'
 // ——— قياس الشاشة ———
 // الآيباد بعد التدوير قد يردّد الارتفاع بين قيمتين متقاربتين عشرات المرات؛ نثبّت قياسًا واحدًا ولا نلاحقه.
 let size={w:0,h:0},spot=null,sizeT,laid=0
-function measure(){
- const w=innerWidth,h=innerHeight,a=screen.width,b=screen.height,app=navigator.standalone||matchMedia('(display-mode:standalone),(display-mode:fullscreen)').matches
- if(app)for(const [x,y] of [[a,b],[b,a]])if(w===x&&y>=h&&y-h<80&&(w>h)===(x>y))return {w,h:y}
- return {w,h}
-}
+const measure=()=>({w:innerWidth,h:innerHeight})
 function fitDeck(){size=measure();$('#deck')?.style.setProperty('--H',size.h+'px')}
 const mark=()=>{const s=stage();if(s&&(flow||shown.length)&&innerWidth===size.w&&s.clientWidth===size.w&&items[at])spot={i:at,y:here()}}
 function resized(){
@@ -258,14 +254,22 @@ function layer(s){
 }
 function flash(s,y){const el=document.createElement('div');el.className='flash';el.style.top=y*100+'%';$('.full',s.el).append(el);setTimeout(()=>el.remove(),talking()?9000:4500)}
 async function showFound(){for(const s of shown){const m=await marks(s.it.l.file,s.it.fp,found).catch(()=>[]);const f=$('.full',s.el);$$('.hit',f).forEach(e=>e.remove());for(const [x,y,w,h] of m){const d=document.createElement('i');d.className='hit';d.style.cssText=`left:${x*100}%;top:${y*100}%;width:${w*100}%;height:${h*100}%`;f.append(d)}}}
-function conceal(){const el=$('#bubble');if(!el)return;el.hidden=true;delete el.dataset.key;el.innerHTML=''}
+function conceal(){const el=$('#bubble');if(!el)return;el.hidden=true;el.className='';$('#deck').append(el);delete el.dataset.key;el.innerHTML=''}
 function bubble(a,pin){
  const el=$('#bubble');if(el.dataset.key===a.key)return conceal();a=data.get(a.key);const ro=talking()
  el.hidden=false;el.dataset.key=a.key;el.style.setProperty('--pen',pens[a.color]||pens[0])
  el.innerHTML=`<div class="line">${ro?'':btn('editNote','Pencil','','تعديل')+btn('move','Move','','نقل الرمز')}${btn('big','Expand','','توسيع')}${ro?'':btn('copy','Copy','','نسخ النص')}<div class="flex"></div>${btn('closeNote','X','','إخفاء')}</div><div class="noteText" style="font-size:${Number(a.size)||21}px;font-weight:${a.bold?700:400};color:${a.ink?'var(--pen)':'inherit'}">${esc(a.text)}${(a.alts||[]).map(t=>`<hr><small>نص آخر كُتب من جهاز ثانٍ:</small><br>${esc(t)}`).join('')}${[a.image,...(a.images||[])].filter(Boolean).map(k=>`<img data-img="${k}" alt="صورة الحاشية">`).join('')}</div>`
  $$('[data-img]',el).forEach(i=>image(i,i.dataset.img))
- el.className=pin&&pin.getBoundingClientRect().top<innerHeight/2?'bottom':'above'
- act('editNote',()=>{conceal();editNote(a)});act('move',()=>place('move',a));act('copy',()=>navigator.clipboard.writeText(`${a.text||''}\n[${cur.title}، ص ${n(a.page)}]`).then(()=>tell('نُسخ النص مع المصدر')).catch(()=>tell('حدّد النص لنسخه يدويًا')));act('big',()=>el.classList.toggle('big'));act('closeNote',conceal);bars(false)
+ el.className=''
+ act('editNote',()=>{conceal();editNote(a)});act('move',()=>place('move',a));act('copy',()=>navigator.clipboard.writeText(`${a.text||''}\n[${cur.title}، ص ${n(a.page)}]`).then(()=>tell('نُسخ النص مع المصدر')).catch(()=>tell('حدّد النص لنسخه يدويًا')));act('big',()=>{el.classList.toggle('big');under(el,pin)});act('closeNote',conceal);bars(false)
+ under(el,pin);$$('img',el).forEach(m=>m.addEventListener('load',()=>el.dataset.key===a.key&&under(el,pin)))
+}
+// مربع الحاشية سطرٌ تحت زرها: يتحرك مع الصفحة، وإن ضاق أسفل الشاشة رفعنا الصفحة لا المربع.
+function under(el,pin){
+ const st=stage(),paper=$('#paper');if(!pin?.isConnected)pin=$$('.pin').find(p=>p.dataset.key===el.dataset.key);if(!pin)return
+ paper.append(el);const p=pin.getBoundingClientRect(),r=paper.getBoundingClientRect(),v=st.getBoundingClientRect();el.style.maxWidth=Math.min(el.classList.contains('big')?900:620,v.width-20)+'px'
+ const w=el.offsetWidth,x=Math.max(v.left+10,Math.min(v.right-10-w,p.left+p.width/2-w/2));el.style.left=x-r.left+'px';el.style.top=p.bottom-r.top+5+'px'
+ const low=el.getBoundingClientRect().bottom+14-v.bottom;if(low>0)st.scrollBy({top:Math.min(low,p.top-v.top-10),behavior:'smooth'})
 }
 export const showNote=a=>{const p=$$('.pin').find(b=>b.dataset.key===a.key);if(p)bubble(a,p)}
 
@@ -328,7 +332,7 @@ function gestures(){
   clearTimeout(press);pts.set(e.pointerId,{x:e.clientX,y:e.clientY})
   if(pts.size>1){multi=true;down=null;if(pts.size===2&&pinch()&&!flowing()){dist=gap();z0=zoom;cancelAnimationFrame(glide)}return}
   multi=false;held=false;cancelAnimationFrame(glide);down={x:e.clientX,y:e.clientY,t:Date.now(),l:st.scrollLeft,s:st.scrollTop}
-  if(!placing&&!talking()&&hit(e.clientX,e.clientY))press=setTimeout(()=>{held=true;conceal();const h=hit(down?.x??e.clientX,down?.y??e.clientY);if(h)lineMenu(h)},530)
+  if(!placing&&!talking()&&hit(e.clientX,e.clientY))press=e.target.closest('#bubble')?0:setTimeout(()=>{held=true;conceal();const h=hit(down?.x??e.clientX,down?.y??e.clientY);if(h)lineMenu(h)},530)
  }
  st.onpointermove=e=>{
   if(!pts.has(e.pointerId))return;pts.set(e.pointerId,{x:e.clientX,y:e.clientY})
